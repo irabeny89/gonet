@@ -2,7 +2,7 @@
 
 <!--toc:start-->
 
-- [Gateman](#gateman)
+- [Gateman](#gonet)
   - [Features](#features)
   - [Conventional Commits & Releases](#conventional-commits-releases)
 

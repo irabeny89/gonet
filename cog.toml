@@ -48,7 +48,7 @@ authors = [
 path = "CHANGELOG.md"
 template = "remote"
 remote = "github.com"
-repository = "gateman"
+repository = "gonet"
 owner = "Irabeny89"
 
 # Commit Types Mapping for Changelog Sections

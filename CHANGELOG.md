@@ -2,9 +2,9 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
-## [v0.1.0](https://github.com/Irabeny89/gateman/compare/515506816b50055d878b736379c9166abe5675ee..v0.1.0) - 2026-11-12
+## [v0.1.0](https://github.com/Irabeny89/gonet/compare/515506816b50055d878b736379c9166abe5675ee..v0.1.0) - 2026-11-12
 #### 🚀 Features
-- initial commit - ([5155068](https://github.com/Irabeny89/gateman/commit/515506816b50055d878b736379c9166abe5675ee)) - Irabeny
+- initial commit - ([5155068](https://github.com/Irabeny89/gonet/commit/515506816b50055d878b736379c9166abe5675ee)) - Irabeny
 
 - - -
 
