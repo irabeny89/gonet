@@ -72,7 +72,7 @@ func otpEmail(otp string, expDur time.Duration) string {
                             <table role="presentation" cellpadding="0" cellspacing="0" border="0">
                                 <tr>
                                     <td align="center" style="padding-top: 10px;">
-                                        <span style="color: #999999; font-size: 14px;">© 2026 Gateman Auth</span>
+                                        <span style="color: #999999; font-size: 14px;">© 2026 gonet Auth</span>
                                     </td>
                                 </tr>
                             </table>

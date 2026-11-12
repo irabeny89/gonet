@@ -1,8 +1,8 @@
-# Gateman
+# gonet
 
 <!--toc:start-->
 
-- [Gateman](#gonet)
+- [gonet](#gonet)
   - [Features](#features)
   - [Conventional Commits & Releases](#conventional-commits-releases)
 
