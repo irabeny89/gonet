@@ -8,10 +8,9 @@
 
 <!--toc:end-->
 
-A package to authenticate and authorize access.
-
 ## Features
 
+- Passwordless session auth handlers
 - Password hashing and verification using Argon.
 - JWT token generation(with custom and registered claims) and parsing.
 - HTTP middlewares for auth, rate limiting and middleware composability.
@@ -23,9 +22,6 @@ Using [cocogitto](https://github.com/cocogitto/cocogitto) for better experience.
 Run these commands:
 
 ```sh
-# setup git hooks for commit-msg and pre-commit
-./scripts/setup-git-hooks.sh
-
 # cog help
 cog -h
 
