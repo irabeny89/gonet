@@ -33,6 +33,7 @@ func (d *TestDB) Exec(query string, args ...any) (sql.Result, error) {
 }
 
 func (l *TestLogger) Error(msg string, args ...any) {}
+func (l *TestLogger) Warn(msg string, args ...any) {}
 
 func (e *TestEmailer) Send(msg email.Message) error {
 	return nil
@@ -77,11 +78,11 @@ func (sr *TestSessionRepo) byUserID(uID int64) (*session, error) {
 func TestAccessCode(t *testing.T) {
 	tests := []struct {
 		name    string
-		arg     *accessCodeReqBodyDTO
+		arg     *AccessCodeReqBodyDTO
 		wantErr bool
 	}{{
 		name:    "send access code via email",
-		arg:     &accessCodeReqBodyDTO{Email: "a@b.c"},
+		arg:     &AccessCodeReqBodyDTO{Email: "a@b.c"},
 		wantErr: false,
 	}}
 
@@ -108,11 +109,11 @@ func TestAccessCode(t *testing.T) {
 func TestLogin(t *testing.T) {
 	tests := []struct {
 		name    string
-		arg     *loginReqBodyDTO
+		arg     *LoginReqBodyDTO
 		wantErr bool
 	}{{
 		name:    "login successfully",
-		arg:     &loginReqBodyDTO{Email: "a@b.c", Code: testCode},
+		arg:     &LoginReqBodyDTO{Email: "a@b.c", Code: testCode},
 		wantErr: false,
 	}}
 

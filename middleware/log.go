@@ -26,7 +26,8 @@ func LogRequest(logger types.Logger, next http.Handler) http.Handler {
 		start := time.Now().UTC()
 		rw := &responseWriter{ResponseWriter: w, status: 200} // default 200
 		next.ServeHTTP(rw, r)
-		elapsed := time.Since(start).Milliseconds()
+		elapsed := float64(time.Since(start).Milliseconds()) / 100
+
 		logger.Info(
 			"http-request",
 			"elapsed_ms", elapsed,

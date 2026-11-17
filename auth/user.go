@@ -71,9 +71,10 @@ type userService struct {
 }
 type userLogger interface {
 	Error(msg string, args ...any)
+	Warn(msg string, args ...any)
 }
 
-type CodeData struct{ code, expire string }
+type CodeData struct{ Code, Expire string }
 
 type EmailBodyFunc func(d *CodeData) (body string, isHTML bool)
 
@@ -192,7 +193,7 @@ func (s *userService) initStore() error {
 	}
 	return nil
 }
-func (s *userService) accessCode(b *accessCodeReqBodyDTO, shouldSend bool, emailBody EmailBodyFunc) (*accessCodeResDataDTO, error) {
+func (s *userService) accessCode(b *AccessCodeReqBodyDTO, shouldSend bool, emailBody EmailBodyFunc) (*AccessCodeResDataDTO, error) {
 	msg := "Access code sent to email"
 	sendEmail := func(d *CodeData) {
 		body, isHTML := emailBody(d)
@@ -215,7 +216,7 @@ func (s *userService) accessCode(b *accessCodeReqBodyDTO, shouldSend bool, email
 				s.logger.Error("failed to send access code to email", "service", "auth", "error", err)
 			}
 		} else {
-			fmt.Printf("%v", d)
+			s.logger.Warn("%v", d)
 		}
 	}
 	otpExp := func() (*CodeData, error) {
@@ -238,13 +239,13 @@ func (s *userService) accessCode(b *accessCodeReqBodyDTO, shouldSend bool, email
 			if err != nil {
 				return nil, err
 			}
-			if err := s.repo.insert(b.Email, d.code, "user", d.expire); err != nil {
+			if err := s.repo.insert(b.Email, d.Code, "user", d.Expire); err != nil {
 				return nil, fmt.Errorf("auth/user: failed to insert new user: %w", err)
 			}
 			go func() {
 				sendEmail(d)
 			}()
-			return &accessCodeResDataDTO{msg}, nil
+			return &AccessCodeResDataDTO{msg}, nil
 		}
 		return nil, fmt.Errorf("failed to get user by email: %w", err)
 	}
@@ -252,16 +253,16 @@ func (s *userService) accessCode(b *accessCodeReqBodyDTO, shouldSend bool, email
 	if err != nil {
 		return nil, err
 	}
-	if err := s.repo.updateAccess(u.ID, d.code, d.expire); err != nil {
+	if err := s.repo.updateAccess(u.ID, d.Code, d.Expire); err != nil {
 		return nil, fmt.Errorf("failed to update access code and expiry")
 	}
 	go func() {
 		// fmt.Printf("%v", o)
 		sendEmail(d)
 	}()
-	return &accessCodeResDataDTO{msg}, nil
+	return &AccessCodeResDataDTO{msg}, nil
 }
-func (s *userService) login(b *loginReqBodyDTO) (*loginResDataDTO, error) {
+func (s *userService) login(b *LoginReqBodyDTO) (*LoginResDataDTO, error) {
 	u, err := s.repo.byEmail(b.Email)
 	if err != nil {
 		return nil, err
@@ -283,5 +284,5 @@ func (s *userService) login(b *loginReqBodyDTO) (*loginResDataDTO, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &loginResDataDTO{session.ID, u.Email}, nil
+	return &LoginResDataDTO{session.ID, u.Email}, nil
 }

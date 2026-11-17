@@ -3,11 +3,13 @@ package helper
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"crypto/rand"
+	"io"
 	"net/http"
+	"strings"
 
 	errs "github.com/irabeny89/gonet/error"
 	"github.com/irabeny89/gonet/types"
@@ -35,32 +37,38 @@ func ContextValue[T any](ctx context.Context, key string, def *T) (*T, error) {
 }
 
 // DecodeJSONBody is a generic helper to safely unmarshal a JSON request body into a target struct.
-// It enforces the Content-Type header to be application/json and restricts the request body size to prevent DoS attacks.
+// It enforces the Content-Type header to be application/json and restricts the request body size to prevent DoS attacks. Set size to 0 fro default 1MB.
 // It returns an error if the request body is not valid JSON or if the target struct cannot be unmarshaled.
 //
 // Errors are wrapped with context for easier debugging.
 // ErrNotJSON is returned if the Content-Type header is not application/json.
 // ErrBodyTooLarge is returned if the request body exceeds the specified size limit.
 func DecodeJSONBody[T any](w http.ResponseWriter, r *http.Request, target *T, size int64) error {
-	// Enforce JSON request headers
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !strings.Contains(r.Header.Get("Content-Type"), "application/json") {
 		return errs.ErrNotJSON
 	}
-	// Prevent DoS by restricting request size (e.g., 1MB max)
 	if size <= 0 {
-		size = 1048576 // default to 1MB
+		size = 1 << 20 // 1MB
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, size)
+
 	decoder := json.NewDecoder(r.Body)
-	decoder.DisallowUnknownFields() // Opt-in to catch typo'd or malicious fields
+	decoder.DisallowUnknownFields()
 
 	if err := decoder.Decode(target); err != nil {
 		var maxBytesErr *http.MaxBytesError
 		if errors.As(err, &maxBytesErr) {
 			return errs.ErrBodyTooLarge
 		}
+		// this will now be io.EOF, SyntaxError, etc
 		return fmt.Errorf("Invalid JSON structure: %w", err)
 	}
+
+	// Ensure there is only ONE json object, no trailing junk
+	if err := decoder.Decode(&struct{}{}); !errors.Is(err, io.EOF) {
+		return errors.New("body must contain only a single JSON object")
+	}
+
 	return nil
 }
 

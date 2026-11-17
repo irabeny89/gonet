@@ -17,8 +17,8 @@ type EmailSender interface {
 	Send(msg email.Message) error
 }
 type Hasher interface {
-	HashPassword(pass string) string
-	CheckPassword(pass, hash string) bool
+	Hash(pass string) string
+	Check(pass, hash string) bool
 }
 type DBQuerier interface {
 	// Exec executes a query without returning any rows.
@@ -49,17 +49,17 @@ type Logger interface {
 	Warn(msg string, args ...any)
 }
 
-type accessCodeReqBodyDTO struct {
+type AccessCodeReqBodyDTO struct {
 	Email string `json:"email"`
 }
-type accessCodeResDataDTO struct {
+type AccessCodeResDataDTO struct {
 	Message string `json:"message"`
 }
-type loginReqBodyDTO struct {
+type LoginReqBodyDTO struct {
 	Email string `json:"email"`
 	Code  string `json:"code"`
 }
-type loginResDataDTO struct {
+type LoginResDataDTO struct {
 	SessionID int64  `json:"sessionId"`
 	Email     string `json:"email"`
 }
@@ -93,7 +93,7 @@ const (
 	timeFmt             = "strftime('%Y-%m-%dT%H:%M:%SZ', 'now')"
 	sessionExpStr       = "720h" // 30 days = 720h
 	sessionTable        = "sessions"
-	userTable           = "users"
+	userTable           = "gonet_auth"
 )
 
 // NewAuthPasswordlessSession instantiates an AuthPasswordlessSession, wiring it
@@ -134,7 +134,7 @@ func (a *AuthPasswordlessSession) InitStore() error {
 // Note: set shouldSend to false in development so as not to send an actual email.
 func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody EmailBodyFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := &accessCodeReqBodyDTO{}
+		b := &AccessCodeReqBodyDTO{}
 		if err := helper.DecodeJSONBody(w, r, b, jsonBodySize); err != nil {
 			a.logger.Error("failed to decode json request body", "service", "auth", "handler", "AccessCodeHandler", "error", err)
 			res := &ResponseDTO[any]{
@@ -165,7 +165,7 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody E
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			res := &ResponseDTO[accessCodeResDataDTO]{
+			res := &ResponseDTO[AccessCodeResDataDTO]{
 				Success: true,
 				Message: "success",
 				Data:    d,
@@ -180,7 +180,7 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody E
 // the corresponding HTTP status code.
 func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		b := &loginReqBodyDTO{}
+		b := &LoginReqBodyDTO{}
 		if err := helper.DecodeJSONBody(w, r, b, jsonBodySize); err != nil {
 			a.logger.Error("failed to decode json request body", "service", "auth", "handler", "AccessCodeHandler", "error", err)
 			res := &ResponseDTO[any]{
@@ -211,7 +211,7 @@ func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			res := &ResponseDTO[loginResDataDTO]{
+			res := &ResponseDTO[LoginResDataDTO]{
 				Success: true,
 				Message: "success",
 				Data:    d,

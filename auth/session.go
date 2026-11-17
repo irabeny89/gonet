@@ -51,11 +51,11 @@ func (r *sessionRepo) ensureTable() error {
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			user_id INTEGER NOT NULL,
 			expired_at TEXT NOT NULL,
-			created_at TEXT NOT NULL DEFAULT (%[2]s),
-            updated_at TEXT NOT NULL DEFAULT (%[2]s),
-            FOREIGN KEY(user_id) REFERENCES %[1]s(id) ON DELETE CASCADE
+			created_at TEXT NOT NULL DEFAULT (%[3]s),
+            updated_at TEXT NOT NULL DEFAULT (%[3]s),
+            FOREIGN KEY(user_id) REFERENCES %[2]s(id) ON DELETE CASCADE
 		)
-	`, sessionTable, timeFmt)
+	`, sessionTable, userTable, timeFmt)
 	if _, err := r.DB.Exec(q); err != nil {
 		return err
 	}
@@ -70,7 +70,7 @@ func (r *sessionRepo) ensureUpdateTrigger() error {
       SET updated_at = %[2]s
       WHERE id = NEW.id;
 	END;
-	`, userTable, timeFmt)
+	`, sessionTable, timeFmt)
 	if _, err := r.DB.Exec(q); err != nil {
 		return err
 	}
@@ -80,7 +80,7 @@ func (r *sessionRepo) ensureIndex() error {
 	q := fmt.Sprintf(`
 		CREATE INDEX IF NOT EXISTS idx_%[1]s_user_id
 		ON %[1]s(user_id);
-	`, userTable)
+	`, sessionTable)
 	if _, err := r.DB.Exec(q); err != nil {
 		return err
 	}
