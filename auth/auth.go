@@ -1,10 +1,11 @@
 // auth package contains different ways to authenticate users.
-// For example, use NewAuthPasswordlessSession to create an instance for 
+// For example, use NewAuthPasswordlessSession to create an instance for
 // passwordless session authentication and call the initStore first before using
 // the AccessCodeHandler and LoginHandler.
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -27,6 +28,9 @@ type DBQuerier interface {
 	// Exec uses [context.Background] internally; to specify the context, use
 	// [DB.ExecContext].
 	Exec(query string, args ...any) (sql.Result, error)
+	// ExecContext executes a query without returning any rows.
+	// The args are for any placeholder parameters in the query.
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	// QueryRow executes a prepared query statement with the given arguments.
 	// If an error occurs during the execution of the statement, that error will
 	// be returned by a call to Scan on the returned [*Row], which is always non-nil.
@@ -112,15 +116,15 @@ func NewAuthPasswordlessSession(db DBQuerier, logger Logger, email EmailSender, 
 // InitStore initializes the store by instantiating the session service and user
 // service with the shared database, returning an error if either service fails to
 // initialize.
-func (a *AuthPasswordlessSession) InitStore() error {
+func (a *AuthPasswordlessSession) InitStore(ctx context.Context) error {
 	s := newSessionService(a.db)
 	sr := newSessionRepo(a.db)
 	ur := newUserRepo(a.db)
 	u := newUserService(a.db, a.logger, a.emailClient, ur, sr)
-	if err := s.initStore(); err != nil {
+	if err := s.initStore(ctx); err != nil {
 		return err
 	}
-	if err := u.initStore(); err != nil {
+	if err := u.initStore(ctx); err != nil {
 		return err
 	}
 	return nil
@@ -132,6 +136,8 @@ func (a *AuthPasswordlessSession) InitStore() error {
 // generation and expiry time parsing failures.
 //
 // Note: set shouldSend to false in development so as not to send an actual email.
+//
+// Request body {"email:"a@b.c"}
 func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody EmailBodyFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := &AccessCodeReqBodyDTO{}
@@ -178,11 +184,13 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody E
 // LoginHandler processes a passwordless login request by decoding the JSON body, invoking the user
 // service to validate the access code, and returning the appropriate success or error response with
 // the corresponding HTTP status code.
+//
+// Request body {"email":"a@b.c","code":"GN7BX8J0"}
 func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b := &LoginReqBodyDTO{}
 		if err := helper.DecodeJSONBody(w, r, b, jsonBodySize); err != nil {
-			a.logger.Error("failed to decode json request body", "service", "auth", "handler", "AccessCodeHandler", "error", err)
+			a.logger.Error("failed to decode json request body", "service", "auth", "handler", "LoginHandler", "error", err)
 			res := &ResponseDTO[any]{
 				Success: false,
 				Message: "something went wrong",
@@ -200,14 +208,20 @@ func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 				Success: false,
 				Message: "something went wrong",
 			}
-			if errors.Is(err, ErrInvalidCode) {
-				a.logger.Error("invalid access code", "service", "auth", "handler", "AccessCodeHandler", "error", err)
+			if errors.Is(err, ErrNotFound) {
+				a.logger.Error("resource not found", "service", "auth", "handler", "LoginHandler", "error", err)
+				res.Message = "invalid code"
+				helper.EncodeJSONResponse(a.logger, w, http.StatusBadRequest, res)
+			} else if errors.Is(err, ErrInvalidCode) {
+				a.logger.Error("invalid access code", "service", "auth", "handler", "LoginHandler", "error", err)
+				res.Message = "invalid code"
 				helper.EncodeJSONResponse(a.logger, w, http.StatusBadRequest, res)
 			} else if errors.Is(err, ErrExpiredCode) {
-				a.logger.Error("expired access code", "service", "auth", "handler", "AccessCodeHandler", "error", err)
+				a.logger.Error("expired access code", "service", "auth", "handler", "LoginHandler", "error", err)
+				res.Message = "invalid code"
 				helper.EncodeJSONResponse(a.logger, w, http.StatusBadRequest, res)
 			} else {
-				a.logger.Error("failed to handle access code request", "service", "auth", "handler", "AccessCodeHandler", "error", err)
+				a.logger.Error("failed to handle login request", "service", "auth", "handler", "LoginHandler", "error", err)
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {

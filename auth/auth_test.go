@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"testing"
 	"time"
@@ -31,18 +32,21 @@ func (d *TestDB) QueryRow(query string, args ...any) *sql.Row {
 func (d *TestDB) Exec(query string, args ...any) (sql.Result, error) {
 	return &SQLResult{}, nil
 }
+func (d *TestDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	return &SQLResult{}, nil
+}
 
 func (l *TestLogger) Error(msg string, args ...any) {}
-func (l *TestLogger) Warn(msg string, args ...any) {}
+func (l *TestLogger) Warn(msg string, args ...any)  {}
 
 func (e *TestEmailer) Send(msg email.Message) error {
 	return nil
 }
 
-func (r *TestRepo) ensureTable() error {
+func (r *TestRepo) ensureTable(ctx context.Context) error {
 	return nil
 }
-func (r *TestRepo) ensureUpdateTrigger() error {
+func (r *TestRepo) ensureUpdateTrigger(ctx context.Context) error {
 	return nil
 }
 func (r *TestRepo) insert(email, code, role, exp string) error {
@@ -56,13 +60,13 @@ func (r *TestRepo) updateAccess(id int64, c, e string) error {
 	return nil
 }
 
-func (sr *TestSessionRepo) ensureTable() error {
+func (sr *TestSessionRepo) ensureTable(ctx context.Context) error {
 	return nil
 }
-func (sr *TestSessionRepo) ensureUpdateTrigger() error {
+func (sr *TestSessionRepo) ensureUpdateTrigger(ctx context.Context) error {
 	return nil
 }
-func (sr *TestSessionRepo) ensureIndex() error {
+func (sr *TestSessionRepo) ensureIndex(ctx context.Context) error {
 	return nil
 }
 func (sr *TestSessionRepo) insert(uID int64, exp string) error {
@@ -92,10 +96,10 @@ func TestAccessCode(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var (
-				db       = &TestDB{}
-				log      = &TestLogger{}
-				email    = &TestEmailer{}
-				repo     = &TestRepo{}
+				db      = &TestDB{}
+				log     = &TestLogger{}
+				email   = &TestEmailer{}
+				repo    = &TestRepo{}
 				sesRepo = &TestSessionRepo{}
 			)
 			us := newUserService(db, log, email, repo, sesRepo)
@@ -120,10 +124,10 @@ func TestLogin(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var (
-				db    = &TestDB{}
-				log   = &TestLogger{}
-				email = &TestEmailer{}
-				repo  = &TestRepo{}
+				db      = &TestDB{}
+				log     = &TestLogger{}
+				email   = &TestEmailer{}
+				repo    = &TestRepo{}
 				sesRepo = &TestSessionRepo{}
 			)
 			us := newUserService(db, log, email, repo, sesRepo)

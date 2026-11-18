@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -17,6 +18,9 @@ type userDBQuerier interface {
 	// Exec uses [context.Background] internally; to specify the context, use
 	// [DB.ExecContext].
 	Exec(query string, args ...any) (sql.Result, error)
+	// ExecContext executes a query without returning any rows.
+	// The args are for any placeholder parameters in the query.
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
 	// QueryRow executes a prepared query statement with the given arguments.
 	// If an error occurs during the execution of the statement, that error will
 	// be returned by a call to Scan on the returned [*Row], which is always non-nil.
@@ -37,16 +41,16 @@ type userEmailSender interface {
 	Send(msg email.Message) error
 }
 type userRepoI interface {
-	ensureTable() error
-	ensureUpdateTrigger() error
+	ensureTable(ctx context.Context) error
+	ensureUpdateTrigger(ctx context.Context) error
 	insert(email, code, role, exp string) error
 	byEmail(email string) (*user, error)
 	updateAccess(id int64, c, e string) error
 }
 type sessionRepoI interface {
-	ensureTable() error
-	ensureUpdateTrigger() error
-	ensureIndex() error
+	ensureTable(ctx context.Context) error
+	ensureUpdateTrigger(ctx context.Context) error
+	ensureIndex(ctx context.Context) error
 	insert(uID int64, exp string) error
 	byID(id int64) (*session, error)
 	byUserID(uID int64) (*session, error)
@@ -83,8 +87,9 @@ type EmailBodyFunc func(d *CodeData) (body string, isHTML bool)
 var (
 	ErrGenOTP      = errors.New("auth/user: failed to generate otp")
 	ErrTimeParse   = errors.New("auth/user: failed to parse duration time")
-	ErrInvalidCode = errors.New("invalid credentials")
-	ErrExpiredCode = errors.New("expired access code")
+	ErrInvalidCode = errors.New("auth/user: invalid credentials")
+	ErrExpiredCode = errors.New("auth/user: expired access code")
+	ErrNotFound = errors.New("auth/user: session not found")
 )
 
 // NOTE: Repository ===
@@ -92,7 +97,7 @@ var (
 func newUserRepo(db userDBQuerier) *userRepo {
 	return &userRepo{db}
 }
-func (ur *userRepo) ensureTable() error {
+func (ur *userRepo) ensureTable(ctx context.Context) error {
 	q := fmt.Sprintf(`
 		CREATE TABLE IF NOT EXISTS %[1]s (
 		  id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -104,12 +109,12 @@ func (ur *userRepo) ensureTable() error {
           updated_at TEXT NOT NULL DEFAULT (%[2]s)
         )
         `, userTable, timeFmt)
-	if _, err := ur.db.Exec(q); err != nil {
+	if _, err := ur.db.ExecContext(ctx, q); err != nil {
 		return err
 	}
 	return nil
 }
-func (ur *userRepo) ensureUpdateTrigger() error {
+func (ur *userRepo) ensureUpdateTrigger(ctx context.Context) error {
 	q := fmt.Sprintf(`
 	CREATE TRIGGER IF NOT EXISTS trg_%[1]s_updated
 	AFTER UPDATE ON %[1]s
@@ -119,7 +124,7 @@ func (ur *userRepo) ensureUpdateTrigger() error {
       WHERE id = NEW.id;
 	END;
 	`, userTable, timeFmt)
-	if _, err := ur.db.Exec(q); err != nil {
+	if _, err := ur.db.ExecContext(ctx, q); err != nil {
 		return err
 	}
 	return nil
@@ -184,11 +189,11 @@ func (ur *userRepo) updateAccess(id int64, c, e string) error {
 func newUserService(db userDBQuerier, logger userLogger, emailer userEmailSender, repo userRepoI, sessionRepo sessionRepoI) *userService {
 	return &userService{db, logger, emailer, repo, sessionRepo}
 }
-func (s *userService) initStore() error {
-	if err := s.repo.ensureTable(); err != nil {
+func (s *userService) initStore(ctx context.Context) error {
+	if err := s.repo.ensureTable(ctx); err != nil {
 		return fmt.Errorf("auth/user: failed to create table: %w", err)
 	}
-	if err := s.repo.ensureUpdateTrigger(); err != nil {
+	if err := s.repo.ensureUpdateTrigger(ctx); err != nil {
 		return fmt.Errorf("auth/user: failed to create update trigger: %w", err)
 	}
 	return nil
@@ -264,6 +269,9 @@ func (s *userService) accessCode(b *AccessCodeReqBodyDTO, shouldSend bool, email
 }
 func (s *userService) login(b *LoginReqBodyDTO) (*LoginResDataDTO, error) {
 	u, err := s.repo.byEmail(b.Email)
+	if err != nil && errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	} 
 	if err != nil {
 		return nil, err
 	}
