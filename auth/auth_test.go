@@ -2,138 +2,167 @@ package auth
 
 import (
 	"context"
-	"database/sql"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
-	"time"
 
-	"github.com/irabeny89/gonet/email"
+	"github.com/irabeny89/gonet/internal/session"
+	"github.com/irabeny89/gonet/internal/user"
 )
 
-const testCode = "12345678"
+const (
+	testCode       = "123abc"
+	testSessionID  = int64(1)
+	testEmail      = "a@b.c"
+)
 
-type TestDB struct{}
 type TestLogger struct{}
-type TestEmailer struct{}
-type TestRepo struct{}
-type TestSessionRepo struct{}
+type TestUserService struct{}
+type TestSessionService struct{}
 
-type SQLResult struct{}
-
-func (sr *SQLResult) LastInsertId() (int64, error) {
-	return 1, nil
+func (l *TestLogger) Error(msg string, args ...any) {
+	fmt.Printf("msg=> %s", msg)
+	fmt.Println()
+	fmt.Printf("args=> %s", args)
 }
-func (sr *SQLResult) RowsAffected() (int64, error) {
-	return 1, nil
+func (l *TestLogger) Warn(msg string, args ...any) {
+	fmt.Printf("msg=> %s", msg)
+	fmt.Println()
+	fmt.Printf("args=> %s", args)
 }
-
-func (d *TestDB) QueryRow(query string, args ...any) *sql.Row {
-	return &sql.Row{}
-}
-func (d *TestDB) Exec(query string, args ...any) (sql.Result, error) {
-	return &SQLResult{}, nil
-}
-func (d *TestDB) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
-	return &SQLResult{}, nil
+func (l *TestLogger) Info(msg string, args ...any) {
+	fmt.Printf("msg=> %s", msg)
+	fmt.Println()
+	fmt.Printf("args=> %s", args)
 }
 
-func (l *TestLogger) Error(msg string, args ...any) {}
-func (l *TestLogger) Warn(msg string, args ...any)  {}
-
-func (e *TestEmailer) Send(msg email.Message) error {
+func (u *TestUserService) InitStore(ctx context.Context) error {
 	return nil
 }
-
-func (r *TestRepo) ensureTable(ctx context.Context) error {
-	return nil
+func (u *TestUserService) AccessCode(uEmail string, shouldSend bool, emailBody user.EmailBodyFunc) (string, error) {
+	return testCode, nil
 }
-func (r *TestRepo) ensureUpdateTrigger(ctx context.Context) error {
-	return nil
-}
-func (r *TestRepo) insert(email, code, role, exp string) error {
-	return nil
-}
-func (r *TestRepo) byEmail(email string) (*user, error) {
-	exp := time.Now().Add(time.Minute).UTC()
-	return &user{Code: testCode, ExpiredAt: exp}, nil
-}
-func (r *TestRepo) updateAccess(id int64, c, e string) error {
-	return nil
+func (u *TestUserService) Login(uEmail string, code string) (sessionID int64, email string, err error) {
+	return testSessionID, testEmail, nil
 }
 
-func (sr *TestSessionRepo) ensureTable(ctx context.Context) error {
+func (u *TestSessionService) InitStore(ctx context.Context) error {
 	return nil
 }
-func (sr *TestSessionRepo) ensureUpdateTrigger(ctx context.Context) error {
-	return nil
-}
-func (sr *TestSessionRepo) ensureIndex(ctx context.Context) error {
-	return nil
-}
-func (sr *TestSessionRepo) insert(uID int64, exp string) error {
-	return nil
-}
-func (sr *TestSessionRepo) byID(id int64) (*session, error) {
-	return &session{}, nil
-}
-func (sr *TestSessionRepo) byUserID(uID int64) (*session, error) {
-	return &session{}, nil
+func (u *TestSessionService) Session(id int64) (*session.Model, error) {
+	return &session.Model{}, nil
 }
 
-func TestAccessCode(t *testing.T) {
+func TestAccessCodeHandler(t *testing.T) {
 	tests := []struct {
-		name    string
-		arg     *AccessCodeReqBodyDTO
-		wantErr bool
-	}{{
-		name:    "send access code via email",
-		arg:     &AccessCodeReqBodyDTO{Email: "a@b.c"},
-		wantErr: false,
-	}}
-
-	eb := func(d *CodeData) (body string, isHTML bool) {
-		return "code: 123456", false
+		name   string
+		body   string
+		status int
+	}{
+		{
+			name:   "Successful access code request",
+			body:   fmt.Sprintf(`{"email":"%s"}`, testEmail),
+			status: 200,
+		},
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var (
-				db      = &TestDB{}
-				log     = &TestLogger{}
-				email   = &TestEmailer{}
-				repo    = &TestRepo{}
-				sesRepo = &TestSessionRepo{}
-			)
-			us := newUserService(db, log, email, repo, sesRepo)
-			if _, err := us.accessCode(tt.arg, false, eb); err != nil && tt.wantErr {
-				t.Errorf("expect no error but got: %v", err)
-			}
+
+	var (
+		lgr    *TestLogger
+		usrSrv *TestUserService
+		sesSrv *TestSessionService
+		ebf    user.EmailBodyFunc = user.EmailBodyFunc(func(d *user.CodeData) (string, bool) {
+			return "", false
 		})
+		url = "/api/v1/auth/code"
+	)
+
+	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	h := a.AccessCodeHandler(false, ebf)
+
+	for _, tt := range tests {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(tt.body))
+		r.Header.Set("content-type", "application/json")
+
+		h.ServeHTTP(w, r)
+
+		if w.Code != tt.status {
+			t.Errorf("AccessCodeHandler() = %d, got %d", tt.status, w.Code)
+		}
 	}
 }
 
 func TestLogin(t *testing.T) {
 	tests := []struct {
-		name    string
-		arg     *LoginReqBodyDTO
-		wantErr bool
-	}{{
-		name:    "login successfully",
-		arg:     &LoginReqBodyDTO{Email: "a@b.c", Code: testCode},
-		wantErr: false,
-	}}
+		name   string
+		body   string
+		status int
+	}{
+		{
+			name:   "Successful login",
+			body:   fmt.Sprintf(`{"email": "%s","code":"%s"}`, testEmail, testCode),
+			status: 200,
+		},
+	}
+
+	var (
+		lgr    *TestLogger
+		usrSrv *TestUserService
+		sesSrv *TestSessionService
+		url = "/api/v1/auth/login"
+	)
+
+	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	h := a.LoginHandler()
 
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			var (
-				db      = &TestDB{}
-				log     = &TestLogger{}
-				email   = &TestEmailer{}
-				repo    = &TestRepo{}
-				sesRepo = &TestSessionRepo{}
-			)
-			us := newUserService(db, log, email, repo, sesRepo)
-			if _, err := us.login(tt.arg); err != nil {
-				t.Errorf("expect no error but got: %v", err)
-			}
-		})
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, url, strings.NewReader(tt.body))
+		r.Header.Set("content-type", "application/json")
+
+		h.ServeHTTP(w, r)
+
+		if w.Code != tt.status {
+			t.Errorf("LoginHandler() = %d, got %d", tt.status, w.Code)
+		}
+	}
+
+}
+
+func TestSessionHandler(t *testing.T) {
+	tests := []struct {
+		name   string
+		id     int64
+		status int
+	}{
+		{
+			name:   "Successful session from id",
+			id:     testSessionID,
+			status: 200,
+		},
+	}
+
+	var (
+		lgr    *TestLogger
+		usrSrv *TestUserService
+		sesSrv *TestSessionService
+		url = "/api/v1/auth/session/1"
+	)
+
+	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	h := a.SessionHandler()
+
+	for _, tt := range tests {
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, url, nil)
+		r.SetPathValue("id", "1")
+
+		h.ServeHTTP(w, r)
+
+		if w.Code != tt.status {
+			t.Errorf("LoginHandler() = %d, got %d", tt.status, w.Code)
+		}
 	}
 }

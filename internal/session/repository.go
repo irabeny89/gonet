@@ -1,13 +1,16 @@
-package auth
+package session
 
 import (
 	"context"
 	"database/sql"
 	"fmt"
 	"time"
+
+	"github.com/irabeny89/gonet/helper"
+	"github.com/irabeny89/gonet/internal/config"
 )
 
-type sessionDBQuerier interface {
+type DBQuerier interface {
 	// Exec executes a query without returning any rows.
 	// The args are for any placeholder parameters in the query.
 	//
@@ -34,41 +37,22 @@ type sessionDBQuerier interface {
 	QueryRow(query string, args ...any) *sql.Row
 }
 
-type session struct {
+type Model struct {
 	ID        int64
-	user_id   int64
+	UserID    int64
 	ExpiredAt time.Time
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
-type sessionRepo struct{ DB sessionDBQuerier }
-type sessionService struct{ DB sessionDBQuerier }
 
-func parseTime(exp, cAt, uAt string) (expiredAt, createdAt, updatedAt time.Time, err error) {
-	// expired at time parsing
-	expiredAt, err = time.Parse(time.RFC3339, exp)
-	if err != nil {
-		return expiredAt, createdAt, updatedAt, err
-	}
-	// created at time parsing
-	createdAt, err = time.Parse(time.RFC3339, cAt)
-	if err != nil {
-		return expiredAt, createdAt, updatedAt, err
-	}
-	// updated at time parsing
-	updatedAt, err = time.Parse(time.RFC3339, uAt)
-	if err != nil {
-		return expiredAt, createdAt, updatedAt, err
-	}
-	return expiredAt, createdAt, updatedAt, err
+type Repo struct{ DB DBQuerier }
+
+func NewRepo(db DBQuerier) *Repo {
+	return &Repo{db}
 }
-
-// NOTE: Repository
-
-func newSessionRepo(db sessionDBQuerier) *sessionRepo {
-	return &sessionRepo{db}
-}
-func (r *sessionRepo) ensureTable(ctx context.Context) error {
+// ensureTable creates the session table with primary key, user foreign key, and timestamp fields if
+// it doesn't exist. It handles errors from the database execution and returns nil on success.
+func (r *Repo) ensureTable(ctx context.Context) error {
 	q := fmt.Sprintf(`
 		CREATE TABLE IF NOT EXISTS %[1]s (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,15 +60,20 @@ func (r *sessionRepo) ensureTable(ctx context.Context) error {
 			expired_at TEXT NOT NULL,
 			created_at TEXT NOT NULL DEFAULT (%[3]s),
             updated_at TEXT NOT NULL DEFAULT (%[3]s),
-            FOREIGN KEY(user_id) REFERENCES %[2]s(id) ON DELETE CASCADE
+            FOREIGN KEY(user_id)
+            REFERENCES %[2]s(id)
+            ON DELETE CASCADE
 		)
-	`, sessionTable, userTable, timeFmt)
+	`, config.SessionTable, config.UserTable, config.TimeNowFmt)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
 		return err
 	}
 	return nil
 }
-func (r *sessionRepo) ensureUpdateTrigger(ctx context.Context) error {
+// ensureUpdateTrigger creates a database trigger to automatically update the record's timestamp on
+// modification. It executes the SQL creation command with fallback logic to handle existing
+// triggers safely.
+func (r *Repo) ensureUpdateTrigger(ctx context.Context) error {
 	q := fmt.Sprintf(`
 	CREATE TRIGGER IF NOT EXISTS trg_%[1]s_updated
 	AFTER UPDATE ON %[1]s
@@ -93,96 +82,87 @@ func (r *sessionRepo) ensureUpdateTrigger(ctx context.Context) error {
       SET updated_at = %[2]s
       WHERE id = NEW.id;
 	END;
-	`, sessionTable, timeFmt)
+	`, config.SessionTable, config.TimeNowFmt)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
 		return err
 	}
 	return nil
 }
-func (r *sessionRepo) ensureIndex(ctx context.Context) error {
+// ensureIndex creates or verifies a database index on the session table's user_id column to
+// optimize query performance. This function uses an `CREATE INDEX IF NOT EXISTS` statement to
+// safely avoid duplicate key errors during initialization.
+func (r *Repo) ensureIndex(ctx context.Context) error {
 	q := fmt.Sprintf(`
 		CREATE INDEX IF NOT EXISTS idx_%[1]s_user_id
 		ON %[1]s(user_id);
-	`, sessionTable)
+	`, config.SessionTable)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
 		return err
 	}
 	return nil
 }
-func (r *sessionRepo) insert(uID int64, exp string) error {
+// Inserts a session record into the database with the provided user ID and expiration time. This
+// operation returns an error if the SQL execution fails.
+func (r *Repo) Insert(uID int64, exp string) error {
 	q := fmt.Sprintf(`
 		INSERT INTO %s (user_id, expired_at)
 		VALUES (?, ?)
-	`, sessionTable)
+	`, config.SessionTable)
 	if _, err := r.DB.Exec(q, uID, exp); err != nil {
 		return err
 	}
 	return nil
 }
-func (r *sessionRepo) byID(id int64) (*session, error) {
+// byID retrieves a single Model record from the database by its unique identifier. It queries the
+// session table, scans the raw data, and converts timestamp strings into proper time objects before
+// returning the result.
+func (r *Repo) byID(id int64) (*Model, error) {
 	q := fmt.Sprintf(`
 		SELECT id, user_id, expired_at, created_at, updated_at
 		FROM %s
 		WHERE id = ?
-	`, sessionTable)
-	s := &session{}
+	`, config.SessionTable)
 
+	s := &Model{}
 	var (
 		exp, createdAt, updatedAt string
 	)
 	row := r.DB.QueryRow(q, id)
-	if err := row.Scan(&s.ID, &s.user_id, &exp, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&s.ID, &s.UserID, &exp, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
-
 	var err error
-	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = parseTime(exp, createdAt, updatedAt)
+	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = helper.ParseTime(exp, createdAt, updatedAt)
 	if err != nil {
 		return nil, err
 	}
 
 	return s, nil
 }
-func (r *sessionRepo) byUserID(uID int64) (*session, error) {
+// ByUserID retrieves the user session model by its unique identifier using a single-row query. This
+// function parses timestamp fields and returns the populated model along with any encountered
+// errors.
+func (r *Repo) ByUserID(uID int64) (*Model, error) {
 	q := fmt.Sprintf(`
 		SELECT id, user_id, expired_at, created_at, updated_at
 		FROM %s
 		WHERE user_id = ?
-	`, sessionTable)
+	`, config.SessionTable)
 
 	var (
 		exp, createdAt, updatedAt string
 	)
-	s := &session{}
+	s := &Model{}
 	row := r.DB.QueryRow(q, uID)
-	if err := row.Scan(&s.ID, &s.user_id, &exp, &createdAt, &updatedAt); err != nil {
+	if err := row.Scan(&s.ID, &s.UserID, &exp, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 
 	var err error
-	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = parseTime(exp, createdAt, updatedAt)
+	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = helper.ParseTime(exp, createdAt, updatedAt)
 	if err != nil {
 		return nil, err
 	}
 
 	return s, nil
-}
-
-// NOTE: Service
-
-func newSessionService(db sessionDBQuerier) *sessionService {
-	return &sessionService{db}
-}
-func (s *sessionService) initStore(ctx context.Context) error {
-	r := newSessionRepo(s.DB)
-	if err := r.ensureTable(ctx); err != nil {
-		return fmt.Errorf("auth/session: failed to ensure table: %w", err)
-	}
-	if err := r.ensureUpdateTrigger(ctx); err != nil {
-		return fmt.Errorf("auth/session: failed to ensure update trigger: %w", err)
-	}
-	if err := r.ensureIndex(ctx); err != nil {
-		return fmt.Errorf("auth/session: failed to ensure index: %w", err)
-	}
-	return nil
 }

@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	errs "github.com/irabeny89/gonet/error"
 	"github.com/irabeny89/gonet/types"
@@ -110,4 +111,23 @@ func GenOTP(length int, target OTPTarget) (string, error) {
 		otp[i] = chars[int(n[0])%len(chars)]
 	}
 	return string(otp), nil
+}
+
+func ParseTime(exp, cAt, uAt string) (expiredAt, createdAt, updatedAt time.Time, err error) {
+	// expired at time parsing
+	expiredAt, err = time.Parse(time.RFC3339, exp)
+	if err != nil {
+		return expiredAt, createdAt, updatedAt, err
+	}
+	// created at time parsing
+	createdAt, err = time.Parse(time.RFC3339, cAt)
+	if err != nil {
+		return expiredAt, createdAt, updatedAt, err
+	}
+	// updated at time parsing
+	updatedAt, err = time.Parse(time.RFC3339, uAt)
+	if err != nil {
+		return expiredAt, createdAt, updatedAt, err
+	}
+	return expiredAt, createdAt, updatedAt, err
 }
