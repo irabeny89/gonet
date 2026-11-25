@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/irabeny89/gonet/internal/session"
-	"github.com/irabeny89/gonet/internal/user"
+	"github.com/irabeny89/gonet/auth/session"
+	"github.com/irabeny89/gonet/auth/user"
 )
 
 const (

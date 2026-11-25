@@ -11,11 +11,11 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/irabeny89/gonet/auth/session"
+	"github.com/irabeny89/gonet/auth/user"
 	"github.com/irabeny89/gonet/email"
 	"github.com/irabeny89/gonet/helper"
 	"github.com/irabeny89/gonet/internal/config"
-	"github.com/irabeny89/gonet/internal/session"
-	"github.com/irabeny89/gonet/internal/user"
 )
 
 type EmailSender interface {
