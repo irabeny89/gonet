@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/irabeny89/gonet/auth/session"
 	"github.com/irabeny89/gonet/email"
 	"github.com/irabeny89/gonet/helper"
 	"github.com/irabeny89/gonet/internal/config"
-	"github.com/irabeny89/gonet/auth/session"
 )
 
 type Repository interface {
@@ -31,10 +31,15 @@ type Logger interface {
 	Error(msg string, args ...any)
 	Warn(msg string, args ...any)
 }
+type Hasher interface {
+	Hash(pass string) string
+	Check(pass, hash string) bool
+}
 
 type Service struct {
 	logger      Logger
 	emailer     EmailSender
+	hash        Hasher
 	repo        Repository
 	sessionRepo SessionRepository
 }
@@ -51,8 +56,8 @@ var (
 )
 
 // NewService instantiates a user service.
-func NewService(log Logger, email EmailSender, repo Repository, sRepo SessionRepository) *Service {
-	return &Service{log, email, repo, sRepo}
+func NewService(log Logger, email EmailSender, hasher Hasher, repo Repository, sRepo SessionRepository) *Service {
+	return &Service{log, email, hasher, repo, sRepo}
 }
 func (s *Service) InitStore(ctx context.Context) error {
 	if err := s.repo.ensureTable(ctx); err != nil {
@@ -135,7 +140,8 @@ func (s *Service) AccessCode(uEmail string, shouldSend bool, emailBody EmailBody
 }
 
 // Login uses the input to process and return response data for login request.
-func (s *Service) Login(uEmail, code string) (sessionID int64, email string, err error) {
+// New session is created on every successful login.
+func (s *Service) Login(uEmail, code string) (sessionID int64, token string, err error) {
 	u, err := s.repo.byEmail(uEmail)
 	if err != nil && errors.Is(err, sql.ErrNoRows) {
 		return 0, "", ErrNotFound
@@ -156,9 +162,10 @@ func (s *Service) Login(uEmail, code string) (sessionID int64, email string, err
 	}
 	exp := time.Now().UTC().Add(expDur).Format(time.RFC3339)
 	s.sessionRepo.Insert(u.ID, exp)
-	session, err := s.sessionRepo.ByUserID(u.ID)
+	ses, err := s.sessionRepo.ByUserID(u.ID)
 	if err != nil {
 		return 0, "", err
 	}
-	return session.ID, u.Email, nil
+	t := s.hash.Hash(fmt.Sprintf("%d.%d.%s", ses.ID, ses.UserID, ses.UpdatedAt.String()))
+	return ses.ID, t, nil
 }

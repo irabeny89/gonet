@@ -13,12 +13,14 @@ import (
 )
 
 const (
-	testCode       = "123abc"
-	testSessionID  = int64(1)
-	testEmail      = "a@b.c"
+	testCode      = "123abc"
+	testSessionID = int64(1)
+	testEmail     = "a@b.c"
+	testHash      = "test-hash"
 )
 
 type TestLogger struct{}
+type TestHasher struct{}
 type TestUserService struct{}
 type TestSessionService struct{}
 
@@ -36,6 +38,13 @@ func (l *TestLogger) Info(msg string, args ...any) {
 	fmt.Printf("msg=> %s", msg)
 	fmt.Println()
 	fmt.Printf("args=> %s", args)
+}
+
+func (h *TestHasher) Hash(plaintext string) string {
+	return testHash
+}
+func (h *TestHasher) Check(plaintext, hash string) bool {
+	return true
 }
 
 func (u *TestUserService) InitStore(ctx context.Context) error {
@@ -72,13 +81,14 @@ func TestAccessCodeHandler(t *testing.T) {
 		lgr    *TestLogger
 		usrSrv *TestUserService
 		sesSrv *TestSessionService
+		hsr    *TestHasher
 		ebf    user.EmailBodyFunc = user.EmailBodyFunc(func(d *user.CodeData) (string, bool) {
 			return "", false
 		})
 		url = "/api/v1/auth/code"
 	)
 
-	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	a := NewAuthPasswordlessSession(lgr, hsr, usrSrv, sesSrv)
 	h := a.AccessCodeHandler(false, ebf)
 
 	for _, tt := range tests {
@@ -109,12 +119,13 @@ func TestLogin(t *testing.T) {
 
 	var (
 		lgr    *TestLogger
+		hsr    *TestHasher
 		usrSrv *TestUserService
 		sesSrv *TestSessionService
-		url = "/api/v1/auth/login"
+		url    = "/api/v1/auth/login"
 	)
 
-	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	a := NewAuthPasswordlessSession(lgr, hsr, usrSrv, sesSrv)
 	h := a.LoginHandler()
 
 	for _, tt := range tests {
@@ -146,23 +157,25 @@ func TestSessionHandler(t *testing.T) {
 
 	var (
 		lgr    *TestLogger
+		hsr    *TestHasher
 		usrSrv *TestUserService
 		sesSrv *TestSessionService
-		url = "/api/v1/auth/session/1"
+		url    = "/api/v1/auth/session/1"
 	)
 
-	a := NewAuthPasswordlessSession(lgr, usrSrv, sesSrv)
+	a := NewAuthPasswordlessSession(lgr, hsr, usrSrv, sesSrv)
 	h := a.SessionHandler()
 
 	for _, tt := range tests {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, url, nil)
 		r.SetPathValue("id", "1")
+		r.Header.Set("authorization", "Bearer 123")
 
 		h.ServeHTTP(w, r)
 
 		if w.Code != tt.status {
-			t.Errorf("LoginHandler() = %d, got %d", tt.status, w.Code)
+			t.Errorf("SessionHandler() = %d, got %d", tt.status, w.Code)
 		}
 	}
 }
