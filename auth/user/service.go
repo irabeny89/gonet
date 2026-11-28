@@ -47,6 +47,12 @@ type CodeData struct{ Code, Expire string }
 
 type EmailBodyFunc func(d *CodeData) (body string, isHTML bool)
 
+type LoginResData struct {
+	SessionID int64     `json:"sessionId"`
+	Token     string    `json:"token"`
+	Expire    time.Time `json:"expire"`
+}
+
 var (
 	ErrGenOTP      = errors.New("auth/user: failed to generate otp")
 	ErrTimeParse   = errors.New("auth/user: failed to parse duration time")
@@ -140,32 +146,40 @@ func (s *Service) AccessCode(uEmail string, shouldSend bool, emailBody EmailBody
 }
 
 // Login uses the input to process and return response data for login request.
+//
 // New session is created on every successful login.
-func (s *Service) Login(uEmail, code string) (sessionID int64, token string, err error) {
+func (s *Service) Login(uEmail, code string) (*LoginResData, error) {
 	u, err := s.repo.byEmail(uEmail)
 	if err != nil && errors.Is(err, sql.ErrNoRows) {
-		return 0, "", ErrNotFound
+		return nil, ErrNotFound
 	}
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 	if u.Code != code {
-		return 0, "", ErrInvalidCode
+		return nil, ErrInvalidCode
 	}
 	if time.Now().UTC().After(u.ExpiredAt) {
-		return 0, "", ErrExpiredCode
+		return nil, ErrExpiredCode
 	}
 
 	expDur, err := time.ParseDuration(config.ExpSession)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
 	exp := time.Now().UTC().Add(expDur).Format(time.RFC3339)
 	s.sessionRepo.Insert(u.ID, exp)
 	ses, err := s.sessionRepo.ByUserID(u.ID)
 	if err != nil {
-		return 0, "", err
+		return nil, err
 	}
-	t := s.hash.Hash(fmt.Sprintf("%d.%d.%s", ses.ID, ses.UserID, ses.UpdatedAt.String()))
-	return ses.ID, t, nil
+	t := s.hash.Hash(s.PlainToken(ses))
+	// invalidate code since login is ok and token generated
+	s.repo.updateAccess(u.ID, "", time.Now().UTC().Format(time.RFC3339))
+	return &LoginResData{ses.ID, t, ses.ExpiredAt}, nil
+}
+
+func (s *Service) PlainToken(session *session.Model) string {
+	p := fmt.Sprintf("%d.%d.%s", session.ID, session.UserID, session.UpdatedAt.String())
+	return p
 }

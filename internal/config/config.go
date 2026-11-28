@@ -1,6 +1,7 @@
 package config
 
 const (
+	CookieSessionName = "gonet_auth"
 	LenOTP             = 8
 	ExpOTP             = "15m"
 	BodySizeJSON int64 = 1048576

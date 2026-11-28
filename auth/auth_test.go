@@ -17,6 +17,7 @@ const (
 	testSessionID = int64(1)
 	testEmail     = "a@b.c"
 	testHash      = "test-hash"
+	testToken     = "test-token"
 )
 
 type TestLogger struct{}
@@ -53,8 +54,11 @@ func (u *TestUserService) InitStore(ctx context.Context) error {
 func (u *TestUserService) AccessCode(uEmail string, shouldSend bool, emailBody user.EmailBodyFunc) (string, error) {
 	return testCode, nil
 }
-func (u *TestUserService) Login(uEmail string, code string) (sessionID int64, email string, err error) {
-	return testSessionID, testEmail, nil
+func (u *TestUserService) Login(uEmail string, code string) (*user.LoginResData, error) {
+	return &user.LoginResData{}, nil
+}
+func (u *TestUserService) PlainToken(session *session.Model) string {
+	return testToken
 }
 
 func (u *TestSessionService) InitStore(ctx context.Context) error {
@@ -126,7 +130,7 @@ func TestLogin(t *testing.T) {
 	)
 
 	a := NewAuthPasswordlessSession(lgr, hsr, usrSrv, sesSrv)
-	h := a.LoginHandler()
+	h := a.LoginHandler(ClientAPI, nil)
 
 	for _, tt := range tests {
 		w := httptest.NewRecorder()
@@ -160,7 +164,7 @@ func TestSessionHandler(t *testing.T) {
 		hsr    *TestHasher
 		usrSrv *TestUserService
 		sesSrv *TestSessionService
-		url    = "/api/v1/auth/session/1"
+		url    = "/api/v1/auth/sessions/1"
 	)
 
 	a := NewAuthPasswordlessSession(lgr, hsr, usrSrv, sesSrv)
@@ -171,6 +175,7 @@ func TestSessionHandler(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, url, nil)
 		r.SetPathValue("id", "1")
 		r.Header.Set("authorization", "Bearer 123")
+		// r.AddCookie(&http.Cookie{Name: config.CookieSessionName, Value: })
 
 		h.ServeHTTP(w, r)
 

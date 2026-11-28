@@ -8,7 +8,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -65,7 +64,8 @@ type SessionService interface {
 type UserService interface {
 	AccessCode(uEmail string, shouldSend bool, emailBody user.EmailBodyFunc) (string, error)
 	InitStore(ctx context.Context) error
-	Login(uEmail string, code string) (sessionID int64, email string, err error)
+	Login(uEmail string, code string) (*user.LoginResData, error)
+	PlainToken(session *session.Model) string
 }
 
 type AccessCodeReqBodyDTO struct {
@@ -77,10 +77,6 @@ type AccessCodeResDataDTO struct {
 type LoginReqBodyDTO struct {
 	Email string `json:"email"`
 	Code  string `json:"code"`
-}
-type LoginResDataDTO struct {
-	SessionID int64  `json:"sessionId"`
-	Token     string `json:"token"`
 }
 
 // Paging represents pagination information for API responses.
@@ -105,10 +101,65 @@ type AuthPasswordlessSession struct {
 	sessionService SessionService
 }
 
+type CookieConfig struct {
+	Domain, Path string
+	Secure       bool
+	SameSite     http.SameSite
+}
+
+type ClientType int
+
+const (
+	HeaderClientAPI = "api"
+	HeaderClientWeb = "web"
+)
+
+const (
+	ClientAPI ClientType = iota
+	ClientWeb
+)
+
+const CtxKeySessionToken = "sesTkn"
+
 var (
 	ErrInvalidBearerToken = errors.New("token not in authorization header bearer token")
 	ErrTokenMismatch      = errors.New("token mismatch")
 )
+
+// ExtractSessionToken extracts the session token from the request cookie or Authorization header,
+// injecting it into the request context so downstream handlers can access it. It returns an error
+// response if the token cannot be retrieved or is missing.
+func ExtractSessionToken(lgr Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var (
+			t   string
+			res = &ResponseDTO[AccessCodeResDataDTO]{
+				Success: false,
+				Message: "something went wrong",
+			}
+		)
+		c, err := r.Cookie(config.CookieSessionName)
+		if err != nil {
+			if errors.Is(err, http.ErrNoCookie) {
+				t = strings.Replace(r.Header.Get("Authorization"), "Bearer ", "", 1)
+			} else {
+				lgr.Error("failed to get cookie from request", "error", err)
+				helper.EncodeJSONResponse(lgr, w, http.StatusInternalServerError, res)
+				return
+			}
+		} else {
+			t = c.Value
+		}
+		if t == "" {
+			lgr.Error("token value not found", "error", ErrInvalidBearerToken)
+			res.Message = "you are not authorized"
+			helper.EncodeJSONResponse(lgr, w, http.StatusUnauthorized, res)
+			return
+		}
+		ctx := context.WithValue(r.Context(), CtxKeySessionToken, t)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 // NewAuthPasswordlessSession instantiates an AuthPasswordlessSession, wiring it
 // to the provided database querier, logger, email sender, and hasher. It returns
@@ -147,27 +198,32 @@ func (a *AuthPasswordlessSession) InitStore(ctx context.Context) error {
 //
 // Note: set shouldSend to false in development so as not to send an actual email.
 //
-// Endpoint /api/v1/auth/code
-// Request body {"email:"a@b.c"}
+// # Request body
+//
+// {"email:"a@b.c"}
+//
+// Response body
+//
+//	{
+//	   "success": true,
+//	   "message": "ok",
+//	   "data": {"message": "code sent to email"}
+//	}
 func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody user.EmailBodyFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res := &ResponseDTO[AccessCodeResDataDTO]{
+			Success: false,
+			Message: "something went wrong",
+		}
 		b := &AccessCodeReqBodyDTO{}
 		if err := helper.DecodeJSONBody(w, r, b, config.BodySizeJSON); err != nil {
 			a.errLog("failed to decode json request body", "AccessCodeHandler", err)
-			res := &ResponseDTO[any]{
-				Success: false,
-				Message: "something went wrong",
-			}
 			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			return
 		}
 
 		msg, err := a.userService.AccessCode(b.Email, shouldSend, emailBody)
 		if err != nil {
-			res := &ResponseDTO[any]{
-				Success: false,
-				Message: "something went wrong",
-			}
 			if errors.Is(err, user.ErrGenOTP) {
 				a.errLog("failed to generate otp", "AccessCodeHandler", err)
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
@@ -179,11 +235,9 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody u
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			res := &ResponseDTO[AccessCodeResDataDTO]{
-				Success: true,
-				Message: "success",
-				Data:    &AccessCodeResDataDTO{msg},
-			}
+			res.Success = true
+			res.Message = "success"
+			res.Data = &AccessCodeResDataDTO{msg}
 			helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
 		}
 	})
@@ -193,26 +247,38 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody u
 // service to validate the access code, and returning the appropriate success or error response with
 // the corresponding HTTP status code.
 //
-// Request body {"email":"a@b.c","code":"GN7BX8J0"}
-func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
+// # Request body
+//
+// {"email":"a@b.c","code":"GN7BX8J0"}
+//
+// # Response header (if client type is web) will contain cookie from provided config with token as value
+//
+// Response body
+//
+//		{
+//		   "success": true,
+//		   "message": "ok",
+//		   "data": {
+//	            "sessionId": 1,
+//	            "token": "123",
+//	            "expire": "2006-01-02 15:04:05.999999999 -0700 MST"
+//	        }
+//		}
+func (a *AuthPasswordlessSession) LoginHandler(ct ClientType, cnf *CookieConfig) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res := &ResponseDTO[user.LoginResData]{
+			Success: false,
+			Message: "something went wrong",
+		}
 		b := &LoginReqBodyDTO{}
 		if err := helper.DecodeJSONBody(w, r, b, config.BodySizeJSON); err != nil {
 			a.errLog("failed to decode json request body", "LoginHandler", err)
-			res := &ResponseDTO[any]{
-				Success: false,
-				Message: "something went wrong",
-			}
 			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			return
 		}
 
-		sID, email, err := a.userService.Login(b.Email, b.Code)
+		d, err := a.userService.Login(b.Email, b.Code)
 		if err != nil {
-			res := &ResponseDTO[any]{
-				Success: false,
-				Message: "something went wrong",
-			}
 			if errors.Is(err, user.ErrNotFound) {
 				a.errLog("resource not found", "LoginHandler", err)
 				res.Message = "invalid code"
@@ -230,11 +296,20 @@ func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			res := &ResponseDTO[LoginResDataDTO]{
-				Success: true,
-				Message: "success",
-				Data:    &LoginResDataDTO{sID, email},
+			if ct == ClientWeb {
+				http.SetCookie(w, &http.Cookie{
+					Name:     config.CookieSessionName,
+					Value:    d.Token,
+					Path:     cnf.Path,
+					Domain:   cnf.Domain,
+					Secure:   cnf.Secure,
+					SameSite: cnf.SameSite,
+					Expires:  d.Expire,
+				})
 			}
+			res.Success = true
+			res.Message = "success"
+			res.Data = d
 			helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
 		}
 	})
@@ -242,18 +317,35 @@ func (a *AuthPasswordlessSession) LoginHandler() http.Handler {
 
 // SessionHandler handle requests to get user session by using the auth token from login response in request header.
 // Auth token is expected as bearer token in request header.
+//
+// # Request header
+//
+// Authorization: Bearer token
+//
+// URL: .../{id}
+//
+// # Response body
+//
+//	{
+//		   "success": true,
+//		   "message": "ok",
+//		   "data": {
+//		       "id": 1,
+//		       "userId": 1,
+//		       ...
+//		   }
+//		}
 func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return ExtractSessionToken(a.logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		res := &ResponseDTO[session.Model]{
 			Success: false,
 			Message: "something went wrong",
 		}
 
-		t := strings.Replace(r.Header.Get("Authorization"), "Bearer ", "", 1)
-		if t == "" {
-			a.errLog("token not found", "SessionHandler", ErrInvalidBearerToken)
-			res.Message = "you are not authorized"
-			helper.EncodeJSONResponse(a.logger, w, http.StatusUnauthorized, res)
+		t, err := helper.ContextValue[string](r.Context(), CtxKeySessionToken, nil)
+		if err != nil {
+			a.errLog("failed to extract session token from context", "SessionHandler", err)
+			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			return
 		}
 
@@ -275,7 +367,7 @@ func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			isValidToken := a.hasher.Check(fmt.Sprintf("%d.%d.%s", s.ID, s.UserID, s.UpdatedAt.String()), t)
+			isValidToken := a.hasher.Check(a.userService.PlainToken(s), *t)
 			if !isValidToken {
 				a.errLog("token mismatch", "SessionHandler", ErrTokenMismatch)
 				res.Message = "invalid token"
@@ -287,5 +379,5 @@ func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 				helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
 			}
 		}
-	})
+	}))
 }
