@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/irabeny89/gonet/auth/session"
 	"github.com/irabeny89/gonet/auth/user"
@@ -124,6 +125,7 @@ const CtxKeySessionToken = "sesTkn"
 var (
 	ErrInvalidBearerToken = errors.New("token not in authorization header bearer token")
 	ErrTokenMismatch      = errors.New("token mismatch")
+	ErrSessionExpired       = errors.New("session expired")
 )
 
 // ExtractSessionToken extracts the session token from the request cookie or Authorization header,
@@ -373,10 +375,16 @@ func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 				res.Message = "invalid token"
 				helper.EncodeJSONResponse(a.logger, w, http.StatusUnauthorized, res)
 			} else {
-				res.Success = true
-				res.Message = "success"
-				res.Data = s
-				helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
+				if s.ExpiredAt.Before(time.Now().UTC()) {
+					a.errLog("session expired", "SessionHandler", ErrSessionExpired)
+					res.Message = "session expired"
+					helper.EncodeJSONResponse(a.logger, w, http.StatusUnauthorized, res)
+				} else {
+					res.Success = true
+					res.Message = "success"
+					res.Data = s
+					helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
+				}
 			}
 		}
 	}))
