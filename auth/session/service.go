@@ -12,6 +12,8 @@ type Repository interface {
 	Insert(uID int64, exp string) error
 	byID(id int64) (*Model, error)
 	ByUserID(uID int64) (*Model, error)
+	ByToken(t string) (*Model, error)
+	Expire(sID int64) error
 }
 type Service struct {
 	repo Repository
@@ -39,4 +41,19 @@ func (s *Service) InitStore(ctx context.Context) error {
 // Session uses the values in the url map, e.g the id, to get a session.
 func (s *Service) Session(id int64) (*Model, error) {
 	return s.repo.byID(id)
+}
+
+func (s *Service) SessionByToken(t string) (*Model, error) {
+	return s.repo.ByToken(t)
+}
+
+func (s *Service) Logout(t string) error {
+	ses, err := s.repo.ByToken(t)
+	if err != nil {
+		return fmt.Errorf("failed to get session by token: %w", err)
+	}
+	if err := s.repo.Expire(ses.ID); err != nil {
+		return fmt.Errorf("failed to expire session by id: %w", err)
+	}
+	return nil
 }

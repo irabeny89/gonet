@@ -9,7 +9,6 @@ import (
 	"database/sql"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -60,7 +59,8 @@ type Logger interface {
 }
 type SessionService interface {
 	InitStore(ctx context.Context) error
-	Session(id int64) (*session.Model, error)
+	SessionByToken(t string) (*session.Model, error)
+	Logout(t string) error
 }
 type UserService interface {
 	AccessCode(uEmail string, shouldSend bool, emailBody user.EmailBodyFunc) (string, error)
@@ -125,7 +125,7 @@ const CtxKeySessionToken = "sesTkn"
 var (
 	ErrInvalidBearerToken = errors.New("token not in authorization header bearer token")
 	ErrTokenMismatch      = errors.New("token mismatch")
-	ErrSessionExpired       = errors.New("session expired")
+	ErrSessionExpired     = errors.New("session expired")
 )
 
 // ExtractSessionToken extracts the session token from the request cookie or Authorization header,
@@ -318,13 +318,11 @@ func (a *AuthPasswordlessSession) LoginHandler(ct ClientType, cnf *CookieConfig)
 }
 
 // SessionHandler handle requests to get user session by using the auth token from login response in request header.
-// Auth token is expected as bearer token in request header.
+// Auth token is expected as bearer token in request header. Or as a cookie value if the prior login was done using web as client type in the handler.
 //
 // # Request header
 //
 // Authorization: Bearer token
-//
-// URL: .../{id}
 //
 // # Response body
 //
@@ -336,7 +334,7 @@ func (a *AuthPasswordlessSession) LoginHandler(ct ClientType, cnf *CookieConfig)
 //		       "userId": 1,
 //		       ...
 //		   }
-//		}
+//	}
 func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 	return ExtractSessionToken(a.logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		res := &ResponseDTO[session.Model]{
@@ -351,14 +349,7 @@ func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 			return
 		}
 
-		id, err := strconv.Atoi(r.PathValue("id"))
-		if err != nil {
-			a.errLog("failed to handle session request", "SessionHandler", err)
-			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
-			return
-		}
-
-		s, err := a.sessionService.Session(int64(id))
+		s, err := a.sessionService.SessionByToken(*t)
 		if err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				a.errLog("resource not found", "SessionHandler", err)
@@ -369,23 +360,53 @@ func (a *AuthPasswordlessSession) SessionHandler() http.Handler {
 				helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
 			}
 		} else {
-			isValidToken := a.hasher.Check(a.userService.PlainToken(s), *t)
-			if !isValidToken {
-				a.errLog("token mismatch", "SessionHandler", ErrTokenMismatch)
-				res.Message = "invalid token"
+			if s.ExpiredAt.Before(time.Now().UTC()) {
+				a.errLog("session expired", "SessionHandler", ErrSessionExpired)
+				res.Message = "session expired"
 				helper.EncodeJSONResponse(a.logger, w, http.StatusUnauthorized, res)
 			} else {
-				if s.ExpiredAt.Before(time.Now().UTC()) {
-					a.errLog("session expired", "SessionHandler", ErrSessionExpired)
-					res.Message = "session expired"
-					helper.EncodeJSONResponse(a.logger, w, http.StatusUnauthorized, res)
-				} else {
-					res.Success = true
-					res.Message = "success"
-					res.Data = s
-					helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
-				}
+				res.Success = true
+				res.Message = "success"
+				res.Data = s
+				helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
 			}
+		}
+	}))
+}
+
+// LogoutHandler serves an endpoint that terminates the current session by invalidating the session
+// token stored in the db, then clears the session cookie on successful logout. It
+// returns a JSON response indicating whether the logout operation succeeded or failed.
+//
+//	{
+//		   "success": true,
+//		   "message": "ok"
+//	}
+func (a *AuthPasswordlessSession) LogoutHandler() http.Handler {
+	return ExtractSessionToken(a.logger, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res := &ResponseDTO[user.LoginResData]{
+			Success: false,
+			Message: "something went wrong",
+		}
+
+		t, err := helper.ContextValue[string](r.Context(), CtxKeySessionToken, nil)
+		if err != nil {
+			a.errLog("failed to extract session token from context", "LogoutHandler", err)
+			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
+			return
+		}
+
+		if err := a.sessionService.Logout(*t); err != nil {
+			a.errLog("session logout failed", "LogoutHandler", err)
+			helper.EncodeJSONResponse(a.logger, w, http.StatusInternalServerError, res)
+		} else {
+			http.SetCookie(w, &http.Cookie{
+				Name:   config.CookieSessionName,
+				MaxAge: -1,
+			})
+			res.Success = true
+			res.Message = "Logout successful"
+			helper.EncodeJSONResponse(a.logger, w, http.StatusOK, res)
 		}
 	}))
 }

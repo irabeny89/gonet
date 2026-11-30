@@ -23,6 +23,7 @@ type Repository interface {
 type SessionRepository interface {
 	Insert(uID int64, exp string) error
 	ByUserID(uID int64) (*session.Model, error)
+	Expire(sID int64) error
 }
 type EmailSender interface {
 	Send(msg email.Message) error
@@ -182,4 +183,8 @@ func (s *Service) Login(uEmail, code string) (*LoginResData, error) {
 func (s *Service) PlainToken(session *session.Model) string {
 	p := fmt.Sprintf("%d.%d.%s", session.ID, session.UserID, session.UpdatedAt.String())
 	return p
+}
+
+func (s *Service) Logout(sID int64) error {
+	return s.sessionRepo.Expire(sID)
 }

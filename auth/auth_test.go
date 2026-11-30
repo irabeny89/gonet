@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/irabeny89/gonet/auth/session"
 	"github.com/irabeny89/gonet/auth/user"
@@ -26,19 +27,16 @@ type TestUserService struct{}
 type TestSessionService struct{}
 
 func (l *TestLogger) Error(msg string, args ...any) {
-	fmt.Printf("msg=> %s", msg)
-	fmt.Println()
-	fmt.Printf("args=> %s", args)
+	fmt.Printf("msg=> %s\n", msg)
+	fmt.Printf("args=> %s\n", args)
 }
 func (l *TestLogger) Warn(msg string, args ...any) {
-	fmt.Printf("msg=> %s", msg)
-	fmt.Println()
-	fmt.Printf("args=> %s", args)
+	fmt.Printf("msg=> %s\n", msg)
+	fmt.Printf("args=> %s\n", args)
 }
 func (l *TestLogger) Info(msg string, args ...any) {
-	fmt.Printf("msg=> %s", msg)
-	fmt.Println()
-	fmt.Printf("args=> %s", args)
+	fmt.Printf("msg=> %s\n", msg)
+	fmt.Printf("args=> %s\n", args)
 }
 
 func (h *TestHasher) Hash(plaintext string) string {
@@ -64,8 +62,13 @@ func (u *TestUserService) PlainToken(session *session.Model) string {
 func (u *TestSessionService) InitStore(ctx context.Context) error {
 	return nil
 }
-func (u *TestSessionService) Session(id int64) (*session.Model, error) {
-	return &session.Model{}, nil
+func (u *TestSessionService) SessionByToken(t string) (*session.Model, error) {
+	return &session.Model{
+		ExpiredAt: time.Now().Add(time.Second).UTC(),
+	}, nil
+}
+func (u *TestSessionService) Logout(t string) error {
+	return nil
 }
 
 func TestAccessCodeHandler(t *testing.T) {
@@ -174,8 +177,7 @@ func TestSessionHandler(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, url, nil)
 		r.SetPathValue("id", "1")
-		r.Header.Set("authorization", "Bearer 123")
-		// r.AddCookie(&http.Cookie{Name: config.CookieSessionName, Value: })
+		r.Header.Set("authorization", fmt.Sprintf("Bearer %s", testToken))
 
 		h.ServeHTTP(w, r)
 

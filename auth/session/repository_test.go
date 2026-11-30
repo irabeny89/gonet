@@ -121,6 +121,7 @@ func TestRepo_Insert(t *testing.T) {
 		db DBQuerier
 		// Named input parameters for target function.
 		uID     int64
+		token   string
 		exp     string
 		wantErr bool
 	}{
@@ -128,6 +129,7 @@ func TestRepo_Insert(t *testing.T) {
 			"Successful insert",
 			db,
 			1,
+			"test-token",
 			time.Now().Add(time.Minute).UTC().Format(time.RFC3339),
 			false,
 		},
@@ -142,7 +144,7 @@ func TestRepo_Insert(t *testing.T) {
 			if err := r.ensureTable(ctx); err != nil {
 				t.Fatalf("failed to create table: %v", err)
 			}
-			gotErr := r.Insert(tt.uID, tt.exp)
+			gotErr := r.Insert(tt.uID, tt.token, tt.exp)
 			if gotErr != nil {
 				if !tt.wantErr {
 					t.Errorf("Insert() failed: %v", gotErr)
@@ -181,8 +183,8 @@ func TestRepo_byID(t *testing.T) {
 			r := NewRepo(tt.db)
 			r.ensureTable(t.Context())
 			exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
-			r.Insert(1, exp)
-			
+			r.Insert(1, "test_token", exp)
+
 			got, gotErr := r.byID(tt.id)
 			if gotErr != nil {
 				if !tt.wantErr {
@@ -225,7 +227,7 @@ func TestRepo_ByUserID(t *testing.T) {
 			r := NewRepo(tt.db)
 			r.ensureTable(t.Context())
 			exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
-			r.Insert(1, exp)
+			r.Insert(1, "", exp)
 
 			got, gotErr := r.ByUserID(tt.uID)
 			if gotErr != nil {
