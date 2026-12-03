@@ -64,7 +64,7 @@ func (ur *Repo) ensureTable(ctx context.Context) error {
         )
         `, config.UserTable, config.TimeNowFmt)
 	if _, err := ur.db.ExecContext(ctx, q); err != nil {
-		return err
+		return fmt.Errorf("failed to create user table: %w", err)
 	}
 	return nil
 }
@@ -79,7 +79,7 @@ func (ur *Repo) ensureUpdateTrigger(ctx context.Context) error {
 	END;
 	`, config.UserTable, config.TimeNowFmt)
 	if _, err := ur.db.ExecContext(ctx, q); err != nil {
-		return err
+		return fmt.Errorf("failed to create user updated_at trigger: %w", err)
 	}
 	return nil
 }
@@ -90,7 +90,7 @@ func (ur *Repo) insert(email, code, role, exp string) error {
 		) VALUES (?, ?, ?, ?)
 	`, config.UserTable)
 	if _, err := ur.db.Exec(q, email, code, role, exp); err != nil {
-		return err
+		return fmt.Errorf("failed to insert user: %w", err)
 	}
 	return nil
 }
@@ -108,12 +108,12 @@ func (ur *Repo) byEmail(email string) (*Model, error) {
 	)
 	row := ur.db.QueryRow(q, email)
 	if err := row.Scan(&u.ID, &u.Email, &u.Code, &u.Role, &expiredAt, &createdAt, &updatedAt); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to scan user fields: %w", err)
 	}
 	var tErr error
 	u.ExpiredAt, u.CreatedAt, u.UpdatedAt, tErr = helper.ParseTime(expiredAt, createdAt, updatedAt)
 	if tErr != nil {
-		return nil, tErr
+		return nil, fmt.Errorf("failed to parse user time columns: %w", tErr)
 	}
 	return u, nil
 }
@@ -128,7 +128,7 @@ func (ur *Repo) updateAccess(id int64, c, e string) error {
 			id = ?
 	`, config.UserTable)
 	if _, err := ur.db.Exec(q, c, e, id); err != nil {
-		return err
+		return fmt.Errorf("failed to update user using code and expiry: %w", err)
 	}
 	return nil
 }

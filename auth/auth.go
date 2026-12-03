@@ -66,7 +66,7 @@ type UserService interface {
 	AccessCode(uEmail string, shouldSend bool, emailBody user.EmailBodyFunc) (string, error)
 	InitStore(ctx context.Context) error
 	Login(uEmail string, code string) (*user.LoginResData, error)
-	PlainToken(session *session.Model) string
+	PlainToken(session *user.Model) string
 }
 
 type AccessCodeReqBodyDTO struct {
@@ -281,7 +281,7 @@ func (a *AuthPasswordlessSession) LoginHandler(ct ClientType, cnf *CookieConfig)
 
 		d, err := a.userService.Login(b.Email, b.Code)
 		if err != nil {
-			if errors.Is(err, user.ErrNotFound) {
+			if errors.Is(err, user.ErrUserNotFound) || errors.Is(err, user.ErrSessionNotFound) {
 				a.errLog("resource not found", "LoginHandler", err)
 				res.Message = "invalid code"
 				helper.EncodeJSONResponse(a.logger, w, http.StatusBadRequest, res)

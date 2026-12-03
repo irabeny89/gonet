@@ -69,7 +69,7 @@ func (r *Repo) ensureTable(ctx context.Context) error {
 		)
 	`, config.SessionTable, config.UserTable, config.TimeNowFmt)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
-		return err
+		return fmt.Errorf("failed to create user table: %w", err)
 	}
 	return nil
 }
@@ -88,7 +88,7 @@ func (r *Repo) ensureUpdateTrigger(ctx context.Context) error {
 	END;
 	`, config.SessionTable, config.TimeNowFmt)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
-		return err
+		return fmt.Errorf("failed to create session updated_at trigger: %w", err)
 	}
 	return nil
 }
@@ -102,7 +102,7 @@ func (r *Repo) ensureIndex(ctx context.Context) error {
 		ON %[1]s(user_id);
 	`, config.SessionTable)
 	if _, err := r.DB.ExecContext(ctx, q); err != nil {
-		return err
+		return fmt.Errorf("failed to create session user_id index %w", err)
 	}
 	return nil
 }
@@ -115,7 +115,7 @@ func (r *Repo) Insert(uID int64, token, exp string) error {
 		VALUES (?, ?, ?)
 	`, config.SessionTable)
 	if _, err := r.DB.Exec(q, uID, token, exp); err != nil {
-		return err
+		return fmt.Errorf("failed to insert session: %w", err)
 	}
 	return nil
 }
@@ -136,12 +136,12 @@ func (r *Repo) byID(id int64) (*Model, error) {
 	)
 	row := r.DB.QueryRow(q, id)
 	if err := row.Scan(&s.ID, &s.UserID, &s.Token, &exp, &createdAt, &updatedAt); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to scan session from select: %w", err)
 	}
 	var err error
 	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = helper.ParseTime(exp, createdAt, updatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse session time: %w", err)
 	}
 
 	return s, nil
@@ -163,13 +163,13 @@ func (r *Repo) ByUserID(uID int64) (*Model, error) {
 	s := &Model{}
 	row := r.DB.QueryRow(q, uID)
 	if err := row.Scan(&s.ID, &s.UserID, &s.Token, &exp, &createdAt, &updatedAt); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to scan session from select: %w", err)
 	}
 
 	var err error
 	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = helper.ParseTime(exp, createdAt, updatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse session time: %w", err)
 	}
 
 	return s, nil
@@ -191,13 +191,13 @@ func (r *Repo) ByToken(t string) (*Model, error) {
 	s := &Model{}
 	row := r.DB.QueryRow(q, t)
 	if err := row.Scan(&s.ID, &s.UserID, &s.Token, &exp, &createdAt, &updatedAt); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to scan session from select: %w", err)
 	}
 
 	var err error
 	s.ExpiredAt, s.CreatedAt, s.UpdatedAt, err = helper.ParseTime(exp, createdAt, updatedAt)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to parse session time: %w", err)
 	}
 
 	return s, nil
@@ -211,7 +211,7 @@ func (r *Repo) Expire(sID int64) error {
 		UPDATE %s SET expired_at = %s WHERE id = ?
 	`, config.SessionTable, t)
 	if _, err := r.DB.Exec(q, sID); err != nil {
-		return err
+		return fmt.Errorf("failed to update session expire: %w", err)
 	}
 	return nil
 }

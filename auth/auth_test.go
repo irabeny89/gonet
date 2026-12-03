@@ -55,7 +55,7 @@ func (u *TestUserService) AccessCode(uEmail string, shouldSend bool, emailBody u
 func (u *TestUserService) Login(uEmail string, code string) (*user.LoginResData, error) {
 	return &user.LoginResData{}, nil
 }
-func (u *TestUserService) PlainToken(session *session.Model) string {
+func (u *TestUserService) PlainToken(session *user.Model) string {
 	return testToken
 }
 

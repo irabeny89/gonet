@@ -21,7 +21,7 @@ type Repository interface {
 	updateAccess(id int64, c, e string) error
 }
 type SessionRepository interface {
-	Insert(uID int64, exp string) error
+	Insert(uID int64, token, exp string) error
 	ByUserID(uID int64) (*session.Model, error)
 	Expire(sID int64) error
 }
@@ -55,11 +55,12 @@ type LoginResData struct {
 }
 
 var (
-	ErrGenOTP      = errors.New("auth/user: failed to generate otp")
-	ErrTimeParse   = errors.New("auth/user: failed to parse duration time")
-	ErrInvalidCode = errors.New("auth/user: invalid credentials")
-	ErrExpiredCode = errors.New("auth/user: expired access code")
-	ErrNotFound    = errors.New("auth/user: session not found")
+	ErrGenOTP      = errors.New("failed to generate otp")
+	ErrTimeParse   = errors.New("failed to parse duration time")
+	ErrInvalidCode = errors.New("invalid credentials")
+	ErrExpiredCode = errors.New("expired access code")
+	ErrUserNotFound    = errors.New("user not found")
+	ErrSessionNotFound    = errors.New("session not found")
 )
 
 // NewService instantiates a user service.
@@ -68,10 +69,10 @@ func NewService(log Logger, email EmailSender, hasher Hasher, repo Repository, s
 }
 func (s *Service) InitStore(ctx context.Context) error {
 	if err := s.repo.ensureTable(ctx); err != nil {
-		return fmt.Errorf("auth/user: failed to create table: %w", err)
+		return err
 	}
 	if err := s.repo.ensureUpdateTrigger(ctx); err != nil {
-		return fmt.Errorf("auth/user: failed to create update trigger: %w", err)
+		return err
 	}
 	return nil
 }
@@ -124,21 +125,21 @@ func (s *Service) AccessCode(uEmail string, shouldSend bool, emailBody EmailBody
 				return "", err
 			}
 			if err := s.repo.insert(uEmail, d.Code, "user", d.Expire); err != nil {
-				return "", fmt.Errorf("auth/user: failed to insert new user: %w", err)
+				return "", err
 			}
 			go func() {
 				sendEmail(d)
 			}()
 			return msg, nil
 		}
-		return "", fmt.Errorf("auth/user: failed to get user by email: %w", err)
+		return "", err
 	}
 	d, err := otpExp()
 	if err != nil {
 		return "", err
 	}
 	if err := s.repo.updateAccess(u.ID, d.Code, d.Expire); err != nil {
-		return "", fmt.Errorf("auth/user: failed to update access code and expiry")
+		return "", err
 	}
 	go func() {
 		sendEmail(d)
@@ -146,13 +147,14 @@ func (s *Service) AccessCode(uEmail string, shouldSend bool, emailBody EmailBody
 	return msg, nil
 }
 
-// Login uses the input to process and return response data for login request.
-//
+// Login. Authenticates a user by email and code, generating a session token if valid and revoking
+// the one-time code. Returns the session or an error if authentication fails.
+// 
 // New session is created on every successful login.
 func (s *Service) Login(uEmail, code string) (*LoginResData, error) {
 	u, err := s.repo.byEmail(uEmail)
 	if err != nil && errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
+		return nil, ErrUserNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -168,20 +170,28 @@ func (s *Service) Login(uEmail, code string) (*LoginResData, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	t := s.hash.Hash(s.PlainToken(u))
 	exp := time.Now().UTC().Add(expDur).Format(time.RFC3339)
-	s.sessionRepo.Insert(u.ID, exp)
+	if err := s.sessionRepo.Insert(u.ID, t, exp); err != nil {
+		return nil, err
+	}
 	ses, err := s.sessionRepo.ByUserID(u.ID)
+	if err != nil && errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrSessionNotFound
+	}
 	if err != nil {
 		return nil, err
 	}
-	t := s.hash.Hash(s.PlainToken(ses))
 	// invalidate code since login is ok and token generated
-	s.repo.updateAccess(u.ID, "", time.Now().UTC().Format(time.RFC3339))
+	if err := s.repo.updateAccess(u.ID, "", time.Now().UTC().Format(time.RFC3339)); err != nil {
+		return nil, fmt.Errorf("failed to update user access code using user id, empty code and old expiry: %w", err)
+	}
 	return &LoginResData{ses.ID, t, ses.ExpiredAt}, nil
 }
 
-func (s *Service) PlainToken(session *session.Model) string {
-	p := fmt.Sprintf("%d.%d.%s", session.ID, session.UserID, session.UpdatedAt.String())
+func (s *Service) PlainToken(u *Model) string {
+	p := fmt.Sprintf("%d.%s.%s", u.ID, u.Code, u.ExpiredAt.String())
 	return p
 }
 
