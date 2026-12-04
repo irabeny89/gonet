@@ -248,12 +248,14 @@ func (a *AuthPasswordlessSession) AccessCodeHandler(shouldSend bool, emailBody u
 // LoginHandler processes a passwordless login request by decoding the JSON body, invoking the user
 // service to validate the access code, and returning the appropriate success or error response with
 // the corresponding HTTP status code.
+// 
+// Note: ct and cnf are required to set auth session cookie (provided ct is ClientWeb and necessary CookieConfig is set) for browsers.
+// 
+// Note: cnf is not required if ct is ClientAPI because a token is returned instead for non-browser clients.
 //
-// # Request body
+// Request body
 //
 // {"email":"a@b.c","code":"GN7BX8J0"}
-//
-// # Response header (if client type is web) will contain cookie from provided config with token as value
 //
 // Response body
 //

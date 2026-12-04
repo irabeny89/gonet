@@ -206,10 +206,10 @@ func (r *Repo) ByToken(t string) (*Model, error) {
 // Expire marks a session as expired by setting its expiration time to the previous second. It
 // executes an UPDATE on the session table and returns an error if the query fails.
 func (r *Repo) Expire(sID int64) error {
-	t := time.Now().UTC().Add(-time.Second).Format(time.RFC3339)
-	q := fmt.Sprintf(`
-		UPDATE %s SET expired_at = %s WHERE id = ?
-	`, config.SessionTable, t)
+	now := time.Now().UTC()
+	t := now.Add(-time.Second).Format(time.RFC3339)
+	q := fmt.Sprintf("UPDATE %s SET expired_at = '%s' WHERE id = ?", config.SessionTable, t)
+
 	if _, err := r.DB.Exec(q, sID); err != nil {
 		return fmt.Errorf("failed to update session expire: %w", err)
 	}

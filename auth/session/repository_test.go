@@ -245,3 +245,42 @@ func TestRepo_ByUserID(t *testing.T) {
 		})
 	}
 }
+
+func TestRepo_Expire(t *testing.T) {
+	tests := []struct {
+		name string // description of this test case
+		// Named input parameters for receiver constructor.
+		db DBQuerier
+		// Named input parameters for target function.
+		sID     int64
+		wantErr bool
+	}{
+		{
+			"Successful session expire",
+			db,
+			1,
+			false,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// NOTE: setup reference table
+			setupUser()
+			r := NewRepo(tt.db)
+			r.ensureTable(t.Context())
+			exp := time.Now().Add(time.Minute).UTC().Format(time.RFC3339)
+			r.Insert(1, "", exp)
+
+			gotErr := r.Expire(tt.sID)
+			if gotErr != nil {
+				if !tt.wantErr {
+					t.Errorf("Expire() failed: %v", gotErr)
+				}
+				return
+			}
+			if tt.wantErr {
+				t.Fatal("Expire() succeeded unexpectedly")
+			}
+		})
+	}
+}
