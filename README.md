@@ -1,19 +1,22 @@
-# gonet
+# Gonet
 
 <!--toc:start-->
 
-- [gonet](#gonet)
+- [Gonet](#gonet)
   - [Features](#features)
   - [Conventional Commits & Releases](#conventional-commits-releases)
 
 <!--toc:end-->
 
-## Features
+## Featured Wrappers
 
-- Passwordless session auth handlers
-- Password hashing and verification using Argon.
-- JWT token generation(with custom and registered claims) and parsing.
+- Passwordless session auth handlers (code, login, session and logout)
+- Hashing and verification using Argon.
+- Data encryption.
+- Optimized http server.
 - HTTP middlewares for auth, rate limiting and middleware composability.
+- SMTP email.
+- Helper functions.
 
 ## Conventional Commits & Releases
 
