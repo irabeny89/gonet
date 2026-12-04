@@ -2,6 +2,31 @@
 All notable changes to this project will be documented in this file. See [conventional commits](https://www.conventionalcommits.org/) for commit guidelines.
 
 - - -
+## [v0.2.0](https://github.com/Irabeny89/gonet/compare/9fcc89de48a4ef0786986c6241ad45ea52ac5736..v0.2.0) - 2026-12-04
+#### 🚀 Features
+- (**auth**) add session logout via token lookup - ([ee920fc](https://github.com/Irabeny89/gonet/commit/ee920fcbe397a4bec90c6e71efc0a0e9323e1450)) - Irabeny
+- (**auth**) return unauthorized when session token is expired - ([ed26c87](https://github.com/Irabeny89/gonet/commit/ed26c8720ef28823ca7420b33f7ce75e2f0b5ccc)) - Irabeny
+#### 🐛 Bug Fixes
+- update import since file path changed - ([97aaa0f](https://github.com/Irabeny89/gonet/commit/97aaa0fef07234c034d089df062923eee0919193)) - Irabeny
+- update auth package, reorganize code and add tests - ([6b1be1d](https://github.com/Irabeny89/gonet/commit/6b1be1d79fc9767bc16f9a2e1a61c76faa3efe6f)) - Irabeny
+- rewrite and fix auth package - ([be7cc88](https://github.com/Irabeny89/gonet/commit/be7cc88af3edcd5183c81ef8cbfe3fde97afe6e5)) - Irabeny
+- rename auth user from users to gonet_auth table - ([c29c0c5](https://github.com/Irabeny89/gonet/commit/c29c0c51e9d0f341ca04c4e10c463ef9916a18e0)) - Irabeny
+#### 📝 Documentation
+- update readme to match current code - ([9f31ef5](https://github.com/Irabeny89/gonet/commit/9f31ef561773e77e77e261a3152b6cfe39cc923c)) - Irabeny
+#### 🧪 Testing
+- fix SQL string formatting in session Expire and add test - ([49c2181](https://github.com/Irabeny89/gonet/commit/49c2181db80b72d3ff527c64acfccc212d7ace44)) - Irabeny
+#### ♻️ Code Refactoring
+- (**auth**) unify session token handling with web cookie support - ([5b1b16f](https://github.com/Irabeny89/gonet/commit/5b1b16f575b6c3b0ea2e42585b0857930a3766ce)) - Irabeny
+- (**auth**) move session and user package into auth for easy import when creating an instance of passwordless auth - ([8696578](https://github.com/Irabeny89/gonet/commit/86965787d7c24a0d56f7e9876d3c077d1242cc74)) - Irabeny
+- (**docs**) replace Argon2 password helpers with Argon wrappers and document new features - ([ecb6079](https://github.com/Irabeny89/gonet/commit/ecb60791bab0077f1340de1df63caf5daae7b5ce)) - Irabeny
+- fix and update user and session repo and services, and also add user service test - ([5ac5032](https://github.com/Irabeny89/gonet/commit/5ac5032d033341263982a7065d365fd39126f971)) - Irabeny
+- add bearer token to authorization header for session handler - ([2251186](https://github.com/Irabeny89/gonet/commit/2251186338117e7274b4ee2d1b56e1300e4997e5)) - Irabeny
+#### 🔧 Maintenance
+- rename gateman in readme to gonet - ([796edef](https://github.com/Irabeny89/gonet/commit/796edef09a003259b0985c3c1bc8fd6473a71e9b)) - Irabeny
+- rename old gateman to gonet - ([9fcc89d](https://github.com/Irabeny89/gonet/commit/9fcc89de48a4ef0786986c6241ad45ea52ac5736)) - Irabeny
+
+- - -
+
 ## [v0.1.0](https://github.com/Irabeny89/gonet/compare/515506816b50055d878b736379c9166abe5675ee..v0.1.0) - 2026-11-12
 #### 🚀 Features
 - initial commit - ([5155068](https://github.com/Irabeny89/gonet/commit/515506816b50055d878b736379c9166abe5675ee)) - Irabeny
